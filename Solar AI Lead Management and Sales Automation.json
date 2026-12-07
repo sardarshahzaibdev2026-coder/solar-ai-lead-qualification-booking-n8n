@@ -1,0 +1,864 @@
+{
+  "name": "Solar AI Lead Management and Sales Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "solar-ai-lead-management",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "db423e51-e1be-4c82-a887-5089acef32bd",
+      "name": "Solar Lead Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -2240,
+        304
+      ],
+      "webhookId": "a8451180-cbec-4d43-b6ff-8912eefa3871"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "source",
+              "value": "Solar Website",
+              "type": "string"
+            },
+            {
+              "id": "a2",
+              "name": "receivedAt",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "0a803685-ba59-4d95-82e3-c8db83cf27aa",
+      "name": "Normalize Lead Source",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -2016,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $json.body ?? $json;\nconst clean = v => String(v ?? '').trim();\nreturn [{json:{...d,customerName:clean(d.customerName),email:clean(d.email),phone:clean(d.phone),location:clean(d.location),monthlyBill:Number(d.monthlyBill || 0),propertyType:clean(d.propertyType || 'Residential'),solarRequirement:clean(d.solarRequirement || 'New Installation'),message:clean(d.message),source:$json.source,receivedAt:$json.receivedAt}}];"
+      },
+      "id": "b20e35b3-5047-4a48-8b92-78fce76625cd",
+      "name": "Clean Customer Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1792,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !!$json.customerName && !!$json.email && !!$json.phone && !!$json.location && $json.monthlyBill > 0 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "id": "232a8fff-eee0-485c-8498-7bcedaa3eac1"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "1a319e54-bc7e-4a4c-8c1c-612ab88ed3bb",
+      "name": "Validate Lead Information",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -1584,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={\"status\":\"rejected\",\"message\":\"Required customer information is missing or monthly bill is invalid.\"}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "b042f4dd-5def-4ad3-a884-167d341a0e18",
+      "name": "Reject Invalid Lead",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -1360,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $json;\n\nlet score = 0;\n\nif (d.monthlyBill >= 500) score += 40;\nelse if (d.monthlyBill >= 300) score += 30;\nelse if (d.monthlyBill >= 150) score += 20;\nelse score += 10;\n\nif (d.solarRequirement === 'New Installation') score += 25;\nif (d.solarRequirement === 'System Upgrade') score += 20;\nif (d.solarRequirement === 'Battery Backup') score += 15;\n\nif (d.phone) score += 10;\nif (d.email) score += 10;\nif (d.message.length > 20) score += 5;\n\nscore = Math.min(score, 100);\n\nconst leadCategory =\n  score >= 70 ? 'Hot' :\n  score >= 40 ? 'Warm' : 'Cold';\n\nreturn [{\n  json: {\n    ...d,\n    leadScore: score,\n    leadCategory\n  }\n}];"
+      },
+      "id": "48f3a15d-f4cf-4b9f-ba34-b32a95331a27",
+      "name": "Calculate Solar Lead Score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1344,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $json;\n\nlet action = 'Send information and schedule a follow-up';\n\nif (d.leadCategory === 'Hot') {\n  action = 'Contact customer quickly and schedule a solar consultation';\n}\n\nif (d.leadCategory === 'Warm') {\n  action = 'Send solar proposal and arrange a follow-up';\n}\n\nif (d.leadCategory === 'Cold') {\n  action = 'Send educational solar information';\n}\n\nreturn [{\n  json: {\n    ...d,\n    recommendedAction: action,\n    aiSummary: `${d.customerName} is a ${d.leadCategory} solar lead with score ${d.leadScore}/100. Monthly electricity bill: ${d.monthlyBill}. Requirement: ${d.solarRequirement}.`\n  }\n}];"
+      },
+      "id": "ee4ec2a2-a992-4c88-a735-b208f0465253",
+      "name": "Generate Sales Recommendation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1120,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $json;\n\nlet estimatedSize = 'Needs consultation';\n\nif (d.monthlyBill >= 500) {\n  estimatedSize = 'Large system - assessment required';\n} else if (d.monthlyBill >= 300) {\n  estimatedSize = 'Medium system - assessment required';\n} else if (d.monthlyBill >= 150) {\n  estimatedSize = 'Small system - assessment required';\n}\n\nreturn [{\n  json: {\n    ...d,\n    estimatedSystemCategory: estimatedSize,\n    crmStatus: 'New Lead'\n  }\n}];"
+      },
+      "id": "ef61b18d-5877-4383-9931-004f42c91c50",
+      "name": "Estimate Solar System Category",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -896,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "appaqs7ZSCgl9IZmC",
+          "mode": "list",
+          "cachedResultName": "Solar Lead Management CRM 1",
+          "cachedResultUrl": "https://airtable.com/appaqs7ZSCgl9IZmC"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblbPcnVaaSh6JrC5",
+          "mode": "list",
+          "cachedResultName": "Solar Leads",
+          "cachedResultUrl": "https://airtable.com/appaqs7ZSCgl9IZmC/tblbPcnVaaSh6JrC5"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Email": "={{ $json.email }}",
+            "Phone": "={{ $json.phone }}",
+            "Location": "={{ $json.location }}",
+            "Monthly Bill": "={{ $json.monthlyBill }}",
+            "Property Type": "={{ $json.propertyType }}",
+            "Lead Score": "={{ $json.leadScore }}",
+            "Lead Category": "={{ $json.leadCategory }}",
+            "AI Summary": "={{ $json.aiSummary }}",
+            "Recommended Action": "={{ $json.recommendedAction }}",
+            "Lead Status": "New Lead",
+            "Customer Name": "={{ $json.customerName }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Customer Name",
+              "displayName": "Customer Name",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Email",
+              "displayName": "Email",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Phone",
+              "displayName": "Phone",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Location",
+              "displayName": "Location",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Property Type",
+              "displayName": "Property Type",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Residential",
+                  "value": "Residential"
+                },
+                {
+                  "name": "Commercial",
+                  "value": "Commercial"
+                },
+                {
+                  "name": "Industrial",
+                  "value": "Industrial"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Monthly Bill",
+              "displayName": "Monthly Bill",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Lead Category",
+              "displayName": "Lead Category",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "Hot",
+                  "value": "Hot"
+                },
+                {
+                  "name": "Warm",
+                  "value": "Warm"
+                },
+                {
+                  "name": "Cold",
+                  "value": "Cold"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Lead Score",
+              "displayName": "Lead Score",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "number",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "AI Summary",
+              "displayName": "AI Summary",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Recommended Action",
+              "displayName": "Recommended Action",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "Lead Status",
+              "displayName": "Lead Status",
+              "required": false,
+              "defaultMatch": false,
+              "canBeUsedToMatch": true,
+              "display": true,
+              "type": "options",
+              "options": [
+                {
+                  "name": "New Lead",
+                  "value": "New Lead"
+                }
+              ],
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "86d98ecc-1ef8-49ae-8ba0-0ad22e6b9d47",
+      "name": "Save Lead in Airtable CRM",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        -672,
+        208
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "QDQVPlBiF6Uadp16",
+          "name": "Airtable Personal Access Token account 6"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $('Estimate Solar System Category').first().json;\n\nreturn [{\n  json: {\n    ...d,\n    slackMessage: `🌞 NEW SOLAR LEAD\n\nCustomer: ${d.customerName}\nLocation: ${d.location}\nMonthly Bill: ${d.monthlyBill}\nRequirement: ${d.solarRequirement}\nProperty: ${d.propertyType}\nLead Score: ${d.leadScore}/100\nCategory: ${d.leadCategory}\n\nRecommended Action:\n${d.recommendedAction}`\n  }\n}];"
+      },
+      "id": "17bce6e0-57d4-43a7-97d7-d7c525516353",
+      "name": "Prepare Slack Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -464,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.leadCategory }}",
+              "rightValue": "Hot",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "id": "a8518679-ea93-4edb-99e4-0a1ae56d0790"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3f2394bc-47d5-4f8f-8aa1-477dfd427315",
+      "name": "Is Hot Lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -240,
+        208
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0CJZU0M2L8",
+          "mode": "id"
+        },
+        "text": "={{ $json.slackMessage }}",
+        "otherOptions": {}
+      },
+      "id": "180008c6-c0df-4062-ae8d-f35fee2f7a00",
+      "name": "Notify Hot Leads in Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        -16,
+        0
+      ],
+      "webhookId": "20383572-5fb3-41f2-9fa9-eb3808e14926",
+      "credentials": {
+        "slackApi": {
+          "id": "GpGqpaNPjuXQtb6V",
+          "name": "Slack account 4"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.leadCategory }}",
+              "rightValue": "Warm",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              },
+              "id": "f92cd6c0-1726-401a-91b4-ca069a495b43"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "fd463494-26bf-4321-b671-2a1b5e43f9a4",
+      "name": "Is Warm Lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -16,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0CJZU0M2L8",
+          "mode": "id"
+        },
+        "text": "={{ $json.slackMessage }}",
+        "otherOptions": {}
+      },
+      "id": "78d5d3c9-7a1d-4a9e-bbc5-4509b3715b1b",
+      "name": "Notify Warm Leads in Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        208,
+        208
+      ],
+      "webhookId": "7dc73e55-43a0-4009-b3d2-16c9051fdfc6",
+      "credentials": {
+        "slackApi": {
+          "id": "GpGqpaNPjuXQtb6V",
+          "name": "Slack account 4"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "C0CJZU0M2L8",
+          "mode": "id"
+        },
+        "text": "={{ $json.slackMessage }}",
+        "otherOptions": {}
+      },
+      "id": "8baccb05-9b1b-4cce-be75-5c3c58c3cf29",
+      "name": "Notify Cold Leads in Slack",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [
+        208,
+        400
+      ],
+      "webhookId": "5a354f7f-3ea9-459c-b6e8-d5f8974fa5f4",
+      "credentials": {
+        "slackApi": {
+          "id": "GpGqpaNPjuXQtb6V",
+          "name": "Slack account 4"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $('Estimate Solar System Category').first().json;\n\nreturn [{\n  json: {\n    ...d,\n    emailSubject: 'We received your solar consultation request',\n    emailBody: `Hello ${d.customerName},\n\nThank you for contacting us about solar energy.\n\nWe have received your request for ${d.solarRequirement} in ${d.location}.\n\nOur team will review your details and contact you soon.\n\nSolar Consultation Team`\n  }\n}];"
+      },
+      "id": "057e3072-ed2a-4048-a970-6dda9cb83876",
+      "name": "Prepare Customer Confirmation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        432,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ !!$json.email }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              },
+              "id": "a7358d51-1320-444e-973a-333767fb124a"
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8831e39f-57b9-4db8-b7dd-f3e52283df25",
+      "name": "Check Customer Email",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        656,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ $json.emailSubject }}",
+        "emailType": "text",
+        "message": "={{ $json.emailBody }}",
+        "options": {}
+      },
+      "id": "64da5dc9-91b9-4058-8703-9ea19c6446e0",
+      "name": "Send Customer Confirmation Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        864,
+        208
+      ],
+      "webhookId": "e06124bc-7eed-4b54-bbfd-e7f10e8279eb",
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "VA0IJbApuwkx4dfR",
+          "name": "Gmail account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $('Estimate Solar System Category').first().json;\n\nreturn [{\n  json: {\n    success: true,\n    message: 'Solar lead successfully received and processed.',\n    customerName: d.customerName,\n    leadCategory: d.leadCategory,\n    leadScore: d.leadScore,\n    estimatedSystemCategory: d.estimatedSystemCategory,\n    crmStatus: d.crmStatus,\n    recommendedAction: d.recommendedAction\n  }\n}];"
+      },
+      "id": "d088a692-6c33-4b4a-8c52-c4e259f5796f",
+      "name": "Prepare Final Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1088,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "id": "323ef507-ee57-4066-9eb3-d7f0312eeb25",
+      "name": "Return Success Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1312,
+        304
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Solar Lead Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Lead Source",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Lead Source": {
+      "main": [
+        [
+          {
+            "node": "Clean Customer Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clean Customer Data": {
+      "main": [
+        [
+          {
+            "node": "Validate Lead Information",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Lead Information": {
+      "main": [
+        [
+          {
+            "node": "Calculate Solar Lead Score",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject Invalid Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calculate Solar Lead Score": {
+      "main": [
+        [
+          {
+            "node": "Generate Sales Recommendation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Sales Recommendation": {
+      "main": [
+        [
+          {
+            "node": "Estimate Solar System Category",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Estimate Solar System Category": {
+      "main": [
+        [
+          {
+            "node": "Save Lead in Airtable CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Lead in Airtable CRM": {
+      "main": [
+        [
+          {
+            "node": "Prepare Slack Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Slack Alert": {
+      "main": [
+        [
+          {
+            "node": "Is Hot Lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Hot Lead?": {
+      "main": [
+        [
+          {
+            "node": "Notify Hot Leads in Slack",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Is Warm Lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Hot Leads in Slack": {
+      "main": [
+        [
+          {
+            "node": "Prepare Customer Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Warm Lead?": {
+      "main": [
+        [
+          {
+            "node": "Notify Warm Leads in Slack",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify Cold Leads in Slack",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Warm Leads in Slack": {
+      "main": [
+        [
+          {
+            "node": "Prepare Customer Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Cold Leads in Slack": {
+      "main": [
+        [
+          {
+            "node": "Prepare Customer Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Customer Confirmation": {
+      "main": [
+        [
+          {
+            "node": "Check Customer Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Customer Email": {
+      "main": [
+        [
+          {
+            "node": "Send Customer Confirmation Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Final Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Customer Confirmation Email": {
+      "main": [
+        [
+          {
+            "node": "Prepare Final Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Final Response": {
+      "main": [
+        [
+          {
+            "node": "Return Success Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "cb7e4f0d-ea8a-450c-9c78-ca66e5479748",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "6e09abedfd28e85ac261ad9898070b7bd18a6bacefa80cf22df0369b64fe23b9"
+  },
+  "nodeGroups": [],
+  "id": "tJVv4kfh8e2pJeAO",
+  "tags": []
+}
